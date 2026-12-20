@@ -26,14 +26,6 @@ jobs:
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils
 
-      - name: Download Clang toolchain
-        run: |
-          mkdir -p "$HOME/tc/clang"
-          curl -fL --retry 3 --retry-delay 2 \
-            "https://github.com/ZyCromerZ/Clang/releases/download/17.0.0-20230401-release/Clang-17.0.0-20230401.tar.gz" \
-            -o "$HOME/tc/clang.tar.gz"
-          tar -xf "$HOME/tc/clang.tar.gz" -C "$HOME/tc/clang" --strip-components=1
-
       - name: Setup SukiSU-Ultra
         run: |
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s susfs-main
@@ -42,14 +34,17 @@ jobs:
         env:
           ARCH: arm64
           SUBARCH: arm64
-          PATH: /home/runner/tc/clang/bin:/usr/bin:/bin
-          CC: clang
-          LD: ld.lld
-          CLANG_TRIPLE: aarch64-linux-gnu-
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           make O=out earth_defconfig
-          make -j$(nproc) O=out
+          make -j$(nproc) O=out HOSTCFLAGS="-fcommon" 2>&1 | tee build.log
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
 
       - name: Upload kernel image artifact
         uses: actions/upload-artifact@v4
