@@ -18,13 +18,20 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Checkout stock boot.img
+        uses: actions/checkout@v4
+        with:
+          repository: alexisGEET/earth-boot-assets
+          token: ${{ secrets.boot_repo_token }}
+          path: boot_assets
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu \
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
-            zip unzip python3 cpio curl ca-certificates xz-utils
+            zip unzip python3 cpio curl ca-certificates xz-utils wget
 
       - name: Setup SukiSU-Ultra
         run: |
@@ -37,7 +44,8 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
           make O=out earth_defconfig
-          make -j$(nproc) O=out HOSTCFLAGS="-fcommon" 2>&1 | tee build.log
+          make -j$(nproc) O=out Image.gz dtbs HOSTCFLAGS="-fcommon" 2>&1 | tee build.log
+          cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/mediatek/*.dtb > out/arch/arm64/boot/Image.gz-dtb
 
       - name: Upload build log (on failure)
         if: failure()
@@ -46,11 +54,23 @@ jobs:
           name: build-log
           path: build.log
 
+      - name: Repack boot.img
+        run: |
+          wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk
+          unzip -jo magisk.apk "lib/x86_64/libmagiskboot.so" -d .
+          chmod +x libmagiskboot.so
+          ./libmagiskboot.so unpack boot_assets/boot.img
+          cp out/arch/arm64/boot/Image.gz-dtb kernel
+          ./libmagiskboot.so repack boot_assets/boot.img boot_sukisu.img
+
       - name: Upload kernel image artifact
         uses: actions/upload-artifact@v4
         with:
-          name: earth-stock-kernel-out
-          path: |
-            out/arch/arm64/boot/Image.gz-dtb
-            out/arch/arm64/boot/dts/mediatek/*.dtb
-          if-no-files-found: warn
+          name: earth-kernel-files
+          path: out/arch/arm64/boot/
+
+      - name: Upload boot.img
+        uses: actions/upload-artifact@v4
+        with:
+          name: earth-boot-sukisu
+          path: boot_sukisu.img
