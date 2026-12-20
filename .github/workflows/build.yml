@@ -36,7 +36,7 @@ jobs:
 
       - name: Setup SukiSU-Ultra
         run: |
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s susfs-main
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash
 
       - name: Build kernel
         env:
@@ -51,7 +51,6 @@ jobs:
           make -j$(nproc) O=out earth_defconfig
           make -j$(nproc) O=out Image.gz dtbs \
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
-            KCFLAGS="-Wno-error=inline-asm" \
             2>&1 | tee build.log
           cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/mediatek/*.dtb > out/arch/arm64/boot/Image.gz-dtb
 
