@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: alexisGEET/earth-boot-assets
-          token: ${{ secrets.boot_repo_token }}
+          token: ${{ secrets.BOOT_REPO_TOKEN }}
           path: boot_assets
 
       - name: Install build dependencies
