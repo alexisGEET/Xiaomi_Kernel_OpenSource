@@ -26,22 +26,21 @@ jobs:
           path: boot_assets
           persist-credentials: false
 
-      - name: Install build dependencies
+      - name: Install build dependencies (Clang 12)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            clang-14 lld-14 llvm-14 \
+            clang-12 lld-12 llvm-12 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils wget \
             dwarves kmod liblz4-tool lz4 device-tree-compiler libtinfo5
-
-      - name: Install Clang 12.0.1
-        run: |
-          wget -q https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.1/clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04.tar.xz
-          tar -xf clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04.tar.xz
-          echo "$PWD/clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04/bin" >> $GITHUB_PATH
+          
+          # Asegurar que clang y ld.lld apunten a la versión 12
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-12 100
+          sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-12 100
           clang --version
+          ld.lld --version
 
       - name: Verify defconfig exists
         run: |
@@ -69,11 +68,11 @@ jobs:
           export CROSS_COMPILE=aarch64-linux-gnu-
 
           make -j$(nproc) O=out \
-            CC=clang LD=ld.lld \
+            CC=clang-12 LD=ld.lld-12 \
             earth_defconfig
 
           make -j$(nproc) O=out \
-            CC=clang LD=ld.lld \
+            CC=clang-12 LD=ld.lld-12 \
             Image.gz dtbs \
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
