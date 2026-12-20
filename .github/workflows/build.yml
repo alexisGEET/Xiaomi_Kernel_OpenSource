@@ -30,11 +30,18 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm \
+            clang-14 lld-14 llvm-14 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils wget \
-            dwarves kmod liblz4-tool lz4 device-tree-compiler
+            dwarves kmod liblz4-tool lz4 device-tree-compiler libtinfo5
+
+      - name: Install Clang 12.0.1
+        run: |
+          wget -q https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.1/clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04.tar.xz
+          tar -xf clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04.tar.xz
+          echo "$PWD/clang+llvm-12.0.1-x86_64-linux-gnu-ubuntu-20.04/bin" >> $GITHUB_PATH
+          clang --version
 
       - name: Verify defconfig exists
         run: |
@@ -43,23 +50,35 @@ jobs:
       - name: Setup SukiSU-Ultra
         run: |
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash
+          grep -q "CONFIG_KSU=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KSU=y" >> arch/arm64/configs/earth_defconfig
+
+      - name: Fix Clang always_inline errors
+        run: |
+          set -e
+          grep -rl "inline void uclamp_se_set" kernel include | xargs -r sed -i 's/inline void uclamp_se_set/void uclamp_se_set/g'
+          grep -rl "inline void ksm_flock" include block fs | xargs -r sed -i 's/inline void ksm_flock/void ksm_flock/g'
+          grep -rl "inline void blk_crypto_flock" include block kernel | xargs -r sed -i 's/inline void blk_crypto_flock/void blk_crypto_flock/g'
+          echo "Parches always_inline aplicados."
 
       - name: Build kernel
-        env:
-          ARCH: arm64
-          SUBARCH: arm64
-          CC: clang
-          CLANG_TRIPLE: aarch64-linux-gnu-
-          CROSS_COMPILE: aarch64-linux-gnu-
-          LD: ld.lld
         run: |
           set -eo pipefail
-          make -j$(nproc) O=out earth_defconfig
-          make -j$(nproc) O=out Image.gz dtbs \
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export CROSS_COMPILE=aarch64-linux-gnu-
+
+          make -j$(nproc) O=out \
+            CC=clang LD=ld.lld \
+            earth_defconfig
+
+          make -j$(nproc) O=out \
+            CC=clang LD=ld.lld \
+            Image.gz dtbs \
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
 
-          # Preparar Image.gz-dtb de forma segura (sin fallar si no hay dtbs)
+          # Preparar Image.gz-dtb de forma segura si hay dtbs mediatek
           DTB_DIR=$(find out/arch/arm64/boot/dts -type d -name mediatek | head -n 1)
           if [ -n "$DTB_DIR" ]; then
             shopt -s nullglob
@@ -84,19 +103,15 @@ jobs:
           unzip -jo magisk.apk "lib/x86_64/libmagiskboot.so" -d .
           chmod +x libmagiskboot.so
 
-          # Trabajar en carpeta limpia para no mezclar archivos del repo
           rm -rf boot_work && mkdir boot_work && cd boot_work
           ../libmagiskboot.so unpack ../boot_assets/boot.img
 
           echo "=== Archivos extraídos del boot.img ==="
           ls -la
 
-          # Detectar el nombre del kernel original
           KNAME="kernel"
           [ -f kernel.gz ] && KNAME="kernel.gz"
 
-          # Si hay un archivo "dtb" separado, el DTB iba en el header (usar solo Image.gz).
-          # Si NO hay "dtb" separado, el DTB va pegado al kernel (usar Image.gz-dtb).
           if [ -f dtb ]; then
             echo "DTB separado detectado: usando Image.gz"
             SRC="../out/arch/arm64/boot/Image.gz"
