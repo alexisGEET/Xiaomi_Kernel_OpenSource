@@ -1,10 +1,10 @@
-name: Build Stock Kernel (earth)
+name: Build Stock Kernel (earth) - KernelSU-Next
 
 on:
   workflow_dispatch:
 
 concurrency:
-  group: stock-earth-${{ github.ref }}
+  group: stock-earth-ksunext-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,36 +35,25 @@ jobs:
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils wget \
             dwarves kmod liblz4-tool lz4 device-tree-compiler libtinfo5
-
+          
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-12 100
           sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-12 100
           clang --version
-          ld.lld --version
 
       - name: Verify defconfig exists
         run: |
           [ -f arch/arm64/configs/earth_defconfig ] || { echo "earth_defconfig no encontrado"; exit 1; }
 
-      - name: Setup SukiSU-Ultra
+      - name: Setup KernelSU-Next
         run: |
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash
+          curl -LSs "https://raw.githubusercontent.com/rifsxd/KernelSU-Next/next/kernel/setup.sh" | bash
+          
+          # Asegurar que las opciones necesarias estén en el defconfig
           grep -q "CONFIG_KSU=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KSU=y" >> arch/arm64/configs/earth_defconfig
+          grep -q "CONFIG_KPROBES=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KPROBES=y" >> arch/arm64/configs/earth_defconfig
+          grep -q "CONFIG_KPROBE_EVENTS=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/earth_defconfig
 
-      - name: Fix MODULE_IMPORT_NS (compat 4.19)
-        run: |
-          python3 - <<'EOF'
-          p = 'drivers/kernelsu/core/init.c'
-          s = open(p).read()
-          old = 'MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);'
-          new = '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)\n' + old + '\n#endif'
-          if old in s:
-              open(p, 'w').write(s.replace(old, new))
-              print('OK: MODULE_IMPORT_NS protegido con guard de versión')
-          else:
-              print('Línea no encontrada (quizá ya está parcheada)')
-          EOF
-
-      - name: Fix Clang always_inline errors
+      - name: Fix Clang always_inline errors (seguridad extra)
         run: |
           set -e
           grep -rl "inline void uclamp_se_set" kernel include | xargs -r sed -i 's/inline void uclamp_se_set/void uclamp_se_set/g'
@@ -90,6 +79,7 @@ jobs:
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
 
+          # Preparar Image.gz-dtb si es necesario
           DTB_DIR=$(find out/arch/arm64/boot/dts -type d -name mediatek | head -n 1)
           if [ -n "$DTB_DIR" ]; then
             shopt -s nullglob
@@ -136,11 +126,11 @@ jobs:
           fi
 
           cp "$SRC" "$KNAME"
-          ../libmagiskboot.so repack ../boot_assets/boot.img ../boot_sukisu.img
+          ../libmagiskboot.so repack ../boot_assets/boot.img ../boot_ksunext.img
           cd ..
 
       - name: Upload boot.img
         uses: actions/upload-artifact@v4
         with:
-          name: earth-boot-sukisu
-          path: boot_sukisu.img
+          name: earth-boot-ksunext
+          path: boot_ksunext.img
