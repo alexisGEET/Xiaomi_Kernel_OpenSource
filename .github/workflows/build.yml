@@ -29,7 +29,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu \
+            clang lld llvm \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils wget
 
@@ -41,10 +42,17 @@ jobs:
         env:
           ARCH: arm64
           SUBARCH: arm64
+          CC: clang
+          CLANG_TRIPLE: aarch64-linux-gnu-
           CROSS_COMPILE: aarch64-linux-gnu-
+          LD: ld.lld
         run: |
-          make O=out earth_defconfig
-          make -j$(nproc) O=out Image.gz dtbs HOSTCFLAGS="-fcommon" 2>&1 | tee build.log
+          set -e
+          make -j$(nproc) O=out earth_defconfig
+          make -j$(nproc) O=out Image.gz dtbs \
+            HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
+            KCFLAGS="-Wno-error=inline-asm" \
+            2>&1 | tee build.log
           cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/mediatek/*.dtb > out/arch/arm64/boot/Image.gz-dtb
 
       - name: Upload build log (on failure)
@@ -56,6 +64,7 @@ jobs:
 
       - name: Repack boot.img
         run: |
+          set -e
           wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk
           unzip -jo magisk.apk "lib/x86_64/libmagiskboot.so" -d .
           chmod +x libmagiskboot.so
