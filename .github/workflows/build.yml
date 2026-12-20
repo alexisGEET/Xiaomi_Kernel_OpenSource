@@ -24,6 +24,7 @@ jobs:
           repository: alexisGEET/earth-boot-assets
           token: ${{ secrets.BOOT_REPO_TOKEN }}
           path: boot_assets
+          persist-credentials: false
 
       - name: Install build dependencies
         run: |
@@ -32,7 +33,12 @@ jobs:
             clang lld llvm \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
-            zip unzip python3 cpio curl ca-certificates xz-utils wget
+            zip unzip python3 cpio curl ca-certificates xz-utils wget \
+            dwarves kmod liblz4-tool lz4 device-tree-compiler
+
+      - name: Verify defconfig exists
+        run: |
+          [ -f arch/arm64/configs/earth_defconfig ] || { echo "earth_defconfig no encontrado"; exit 1; }
 
       - name: Setup SukiSU-Ultra
         run: |
@@ -47,12 +53,22 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
           LD: ld.lld
         run: |
-          set -e
+          set -eo pipefail
           make -j$(nproc) O=out earth_defconfig
           make -j$(nproc) O=out Image.gz dtbs \
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
-          cat out/arch/arm64/boot/Image.gz out/arch/arm64/boot/dts/mediatek/*.dtb > out/arch/arm64/boot/Image.gz-dtb
+
+          # Preparar Image.gz-dtb de forma segura (sin fallar si no hay dtbs)
+          DTB_DIR=$(find out/arch/arm64/boot/dts -type d -name mediatek | head -n 1)
+          if [ -n "$DTB_DIR" ]; then
+            shopt -s nullglob
+            DTBS=("$DTB_DIR"/*.dtb)
+            if [ ${#DTBS[@]} -gt 0 ]; then
+              cat out/arch/arm64/boot/Image.gz "${DTBS[@]}" > out/arch/arm64/boot/Image.gz-dtb
+              echo "Image.gz-dtb generado con ${#DTBS[@]} dtbs"
+            fi
+          fi
 
       - name: Upload build log (on failure)
         if: failure()
@@ -63,19 +79,39 @@ jobs:
 
       - name: Repack boot.img
         run: |
-          set -e
+          set -eo pipefail
           wget -q https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk -O magisk.apk
           unzip -jo magisk.apk "lib/x86_64/libmagiskboot.so" -d .
           chmod +x libmagiskboot.so
-          ./libmagiskboot.so unpack boot_assets/boot.img
-          cp out/arch/arm64/boot/Image.gz-dtb kernel
-          ./libmagiskboot.so repack boot_assets/boot.img boot_sukisu.img
 
-      - name: Upload kernel image artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: earth-kernel-files
-          path: out/arch/arm64/boot/
+          # Trabajar en carpeta limpia para no mezclar archivos del repo
+          rm -rf boot_work && mkdir boot_work && cd boot_work
+          ../libmagiskboot.so unpack ../boot_assets/boot.img
+
+          echo "=== Archivos extraídos del boot.img ==="
+          ls -la
+
+          # Detectar el nombre del kernel original
+          KNAME="kernel"
+          [ -f kernel.gz ] && KNAME="kernel.gz"
+
+          # Si hay un archivo "dtb" separado, el DTB iba en el header (usar solo Image.gz).
+          # Si NO hay "dtb" separado, el DTB va pegado al kernel (usar Image.gz-dtb).
+          if [ -f dtb ]; then
+            echo "DTB separado detectado: usando Image.gz"
+            SRC="../out/arch/arm64/boot/Image.gz"
+          else
+            echo "Sin dtb separado: usando Image.gz-dtb"
+            if [ -f ../out/arch/arm64/boot/Image.gz-dtb ]; then
+              SRC="../out/arch/arm64/boot/Image.gz-dtb"
+            else
+              SRC="../out/arch/arm64/boot/Image.gz"
+            fi
+          fi
+
+          cp "$SRC" "$KNAME"
+          ../libmagiskboot.so repack ../boot_assets/boot.img ../boot_sukisu.img
+          cd ..
 
       - name: Upload boot.img
         uses: actions/upload-artifact@v4
