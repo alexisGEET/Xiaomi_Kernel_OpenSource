@@ -26,13 +26,22 @@ jobs:
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils
 
-      - name: Download AOSP Clang toolchain
-        run: |
+            - name: Download Clang toolchain
+          run: |
           mkdir -p "$HOME/tc/clang"
-          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r498229b.tar.gz" -o "$HOME/tc/clang.tar.gz" || \
-          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r450784d.tar.gz" -o "$HOME/tc/clang.tar.gz"
-          tar -xf "$HOME/tc/clang.tar.gz" -C "$HOME/tc/clang"
-          rm -f "$HOME/tc/clang.tar.gz"
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://github.com/ZyCromerZ/Clang/releases/download/17.0.0-20230401-release/Clang-17.0.0-20230401.tar.gz" \
+            -o "$HOME/tc/clang.tar.gz" || \
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://github.com/arter97/arm64-gcc/releases/download/20220325/aarch64-elf-gcc-11.2.0-20220325-glut-x86_64.tar.xz" \
+            -o "$HOME/tc/clang.tar.xz"
+
+          if [ -s "$HOME/tc/clang.tar.gz" ]; then
+            tar -xf "$HOME/tc/clang.tar.gz" -C "$HOME/tc/clang" --strip-components=1 2>/dev/null || \
+            tar -xf "$HOME/tc/clang.tar.gz" -C "$HOME/tc/clang"
+          elif [ -s "$HOME/tc/clang.tar.xz" ]; then
+            tar -xf "$HOME/tc/clang.tar.xz" -C "$HOME/tc/clang"
+          fi
 
       - name: Setup SukiSU-Ultra
         run: |
