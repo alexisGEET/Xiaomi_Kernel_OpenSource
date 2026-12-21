@@ -116,40 +116,6 @@ jobs:
 
           echo "Parches aplicados."
 
-      - name: Fix strncpy_from_user_nofault (compat 4.19)
-        run: |
-          python3 - <<'EOF'
-          p = 'drivers/kernelsu/feature/sucompat.c'
-          s = open(p).read()
-
-          if 'strncpy_from_user_nofault(char *dst' in s:
-              print('Ya existe una definición, no se toca')
-          else:
-              compat = '''#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)
-          #include <linux/version.h>
-          #include <linux/uaccess.h>
-          static inline long strncpy_from_user_nofault(char *dst, const char __user *src, long count)
-          {
-          	long ret = -EFAULT;
-          	if (likely(access_ok(VERIFY_READ, src, 1))) {
-          		pagefault_disable();
-          		ret = strncpy_from_user(dst, src, count);
-          		pagefault_enable();
-          	}
-          	return ret;
-          }
-          #endif
-
-          '''
-              marker = '#define SU_PATH'
-              if marker in s:
-                  s = s.replace(marker, compat + marker, 1)
-                  open(p, 'w').write(s)
-                  print('Compat strncpy_from_user_nofault insertado en sucompat.c')
-              else:
-                  raise SystemExit('ERROR: no se encontro el marcador #define SU_PATH')
-          EOF
-
       - name: Build kernel
         run: |
           set -eo pipefail
