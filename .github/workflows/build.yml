@@ -86,6 +86,34 @@ jobs:
           grep -rl "inline void uclamp_se_set" kernel include | xargs -r sed -i 's/inline void uclamp_se_set/void uclamp_se_set/g'
           grep -rl "inline void ksm_flock" include block fs | xargs -r sed -i 's/inline void ksm_flock/void ksm_flock/g'
           grep -rl "inline void blk_crypto_flock" include block kernel | xargs -r sed -i 's/inline void blk_crypto_flock/void blk_crypto_flock/g'
+
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          roots = [Path("drivers/kernelsu"), Path("KernelSU/kernel")]
+          compat = '''#ifndef copy_to_kernel_nofault
+          #define copy_to_kernel_nofault(dst, src, size) probe_kernel_write((dst), (src), (size))
+          #endif
+          #ifndef copy_from_kernel_nofault
+          #define copy_from_kernel_nofault(dst, src, size) probe_kernel_read((dst), (src), (size))
+          #endif
+          '''
+
+          for root in roots:
+              if not root.exists():
+                  continue
+              for p in root.rglob("*.c"):
+                  s = p.read_text(errors="replace")
+                  if ("copy_to_kernel_nofault" in s or "copy_from_kernel_nofault" in s) and compat not in s:
+                      marker = '#include <linux/version.h>\n'
+                      if marker in s:
+                          s = s.replace(marker, marker + compat, 1)
+                      else:
+                          s = '#include <linux/uaccess.h>\n#include <linux/version.h>\n' + compat + s
+                      p.write_text(s)
+                      print("Compat copy_nofault insertado en", p)
+          EOF
+
           echo "Parches aplicados."
 
       - name: Fix strncpy_from_user_nofault (compat 4.19)
