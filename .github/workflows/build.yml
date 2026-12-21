@@ -60,7 +60,7 @@ jobs:
             curl -fLSs "$KSU_NEXT_URL" -o /tmp/ksu_setup.sh
           fi
 
-          bash /tmp/ksu_setup.sh
+          bash /tmp/ksu_setup.sh v3.1.0-legacy
 
           grep -q "CONFIG_KSU=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KSU=y" >> arch/arm64/configs/earth_defconfig
           grep -q "CONFIG_KPROBES=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KPROBES=y" >> arch/arm64/configs/earth_defconfig
