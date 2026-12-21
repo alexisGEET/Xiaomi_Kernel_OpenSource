@@ -35,8 +35,7 @@ jobs:
             bc flex bison make libssl-dev libelf-dev libyaml-dev \
             zip unzip python3 cpio curl ca-certificates xz-utils wget \
             dwarves kmod liblz4-tool lz4 device-tree-compiler libtinfo5
-          
-          # Forzar Clang 12 como predeterminado
+
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-12 2000
           sudo update-alternatives --set clang /usr/bin/clang-12
           sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-12 2000
@@ -63,7 +62,6 @@ jobs:
 
           bash /tmp/ksu_setup.sh
 
-          # Asegurar opciones necesarias en earth_defconfig
           grep -q "CONFIG_KSU=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KSU=y" >> arch/arm64/configs/earth_defconfig
           grep -q "CONFIG_KPROBES=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KPROBES=y" >> arch/arm64/configs/earth_defconfig
           grep -q "CONFIG_KPROBE_EVENTS=y" arch/arm64/configs/earth_defconfig || echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/earth_defconfig
@@ -72,7 +70,6 @@ jobs:
         run: |
           set -e
 
-          # 1. Compatibilidad con linux/pgtable.h en kernel 4.19
           if [ ! -f include/linux/pgtable.h ]; then
             cat > include/linux/pgtable.h << 'EOF'
           #ifndef _LINUX_PGTABLE_H_COMPAT
@@ -83,15 +80,47 @@ jobs:
             echo "Creado include/linux/pgtable.h compatible"
           fi
 
-          # Reemplazar includes directos en el código de KernelSU si existen
           grep -rl "#include <linux/pgtable.h>" drivers/kernelsu KernelSU 2>/dev/null \
             | xargs -r sed -i 's|#include <linux/pgtable.h>|#include <asm/pgtable.h>|g' || true
 
-          # 2. Parches preventivos always_inline para Clang 12 en 4.19
           grep -rl "inline void uclamp_se_set" kernel include | xargs -r sed -i 's/inline void uclamp_se_set/void uclamp_se_set/g'
           grep -rl "inline void ksm_flock" include block fs | xargs -r sed -i 's/inline void ksm_flock/void ksm_flock/g'
           grep -rl "inline void blk_crypto_flock" include block kernel | xargs -r sed -i 's/inline void blk_crypto_flock/void blk_crypto_flock/g'
           echo "Parches aplicados."
+
+      - name: Fix strncpy_from_user_nofault (compat 4.19)
+        run: |
+          python3 - <<'EOF'
+          p = 'drivers/kernelsu/feature/sucompat.c'
+          s = open(p).read()
+
+          if 'strncpy_from_user_nofault(char *dst' in s:
+              print('Ya existe una definición, no se toca')
+          else:
+              compat = '''#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)
+          #include <linux/version.h>
+          #include <linux/uaccess.h>
+          static inline long strncpy_from_user_nofault(char *dst, const char __user *src, long count)
+          {
+          	long ret = -EFAULT;
+          	if (likely(access_ok(VERIFY_READ, src, 1))) {
+          		pagefault_disable();
+          		ret = strncpy_from_user(dst, src, count);
+          		pagefault_enable();
+          	}
+          	return ret;
+          }
+          #endif
+
+          '''
+              marker = '#define SU_PATH'
+              if marker in s:
+                  s = s.replace(marker, compat + marker, 1)
+                  open(p, 'w').write(s)
+                  print('Compat strncpy_from_user_nofault insertado en sucompat.c')
+              else:
+                  raise SystemExit('ERROR: no se encontro el marcador #define SU_PATH')
+          EOF
 
       - name: Build kernel
         run: |
@@ -111,7 +140,6 @@ jobs:
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
 
-          # Generar Image.gz-dtb de forma segura si hay dtbs mediatek
           DTB_DIR=$(find out/arch/arm64/boot/dts -type d -name mediatek | head -n 1)
           if [ -n "$DTB_DIR" ]; then
             shopt -s nullglob
