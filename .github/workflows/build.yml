@@ -114,6 +114,34 @@ jobs:
                       print("Compat copy_nofault insertado en", p)
           EOF
 
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          p = Path("fs/namespace.c")
+          s = p.read_text(errors="replace")
+          if "int path_umount(struct path *path, int flags)" not in s:
+              compat = '''int path_umount(struct path *path, int flags)
+          {
+                  struct mount *mnt = real_mount(path->mnt);
+                  int ret = can_umount(path, flags);
+
+                  if (!ret)
+                          ret = do_umount(mnt, flags);
+                  dput(path->dentry);
+                  mntput_no_expire(mnt);
+                  return ret;
+          }
+          EXPORT_SYMBOL(path_umount);
+
+          '''
+              marker = "static bool is_mnt_ns_file"
+              if marker not in s:
+                  raise SystemExit("ERROR: no se encontro el punto de insercion path_umount")
+              s = s.replace(marker, compat + marker, 1)
+              p.write_text(s)
+              print("Compat path_umount insertado en fs/namespace.c")
+          EOF
+
           echo "Parches aplicados."
 
       - name: Build kernel
