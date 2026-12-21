@@ -131,6 +131,7 @@ jobs:
           make -j$(nproc) O=out \
             CC=clang-12 LD=ld.lld-12 \
             Image.gz dtbs \
+            KCFLAGS="-Wno-pointer-to-int-cast" \
             HOSTCFLAGS="-fcommon -Wno-deprecated-declarations" \
             2>&1 | tee build.log
 
